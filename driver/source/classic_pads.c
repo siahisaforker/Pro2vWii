@@ -12,6 +12,14 @@
 #define CID_SIGNAL      0x0001u
 #define CID_CONTROL     0x0050u
 #define CID_INTERRUPT   0x0051u
+#define CID_SDP         0x0052u
+
+// the vc driver has no room for sdp
+#ifdef PRO2VWII_VC
+#define WITH_SDP        0
+#else
+#define WITH_SDP        1
+#endif
 
 #define COMMAND_QUEUE   6
 #define SIGNAL_QUEUE    8
@@ -47,8 +55,8 @@ typedef struct {
     uint8_t auth_wait;
     uint8_t fail_status;
     uint8_t signal_id;
-    // control, interrupt
-    Channel channels[2];
+    // control, interrupt, sdp
+    Channel channels[2 + WITH_SDP];
     uint8_t rx[RX_SIZE];
     uint16_t rx_have;
     uint16_t rx_total;
@@ -63,6 +71,7 @@ typedef struct {
 
 typedef struct {
     uint16_t handle;
+    uint16_t cid;
     uint8_t length;
     uint8_t data[20];
 } Signal;
@@ -132,7 +141,7 @@ static void send_queued(void)
         memmove(s_commands, s_commands + 1, --s_command_count * sizeof(s_commands[0]));
     }
     if (s_signal_count &&
-        s_callbacks.acl(s_signals[0].handle, CID_SIGNAL, s_signals[0].data, s_signals[0].length))
+        s_callbacks.acl(s_signals[0].handle, s_signals[0].cid, s_signals[0].data, s_signals[0].length))
         memmove(s_signals, s_signals + 1, --s_signal_count * sizeof(s_signals[0]));
 }
 
@@ -154,6 +163,7 @@ static void signal(const Link *link, uint8_t code, uint8_t id, const uint8_t *da
         return;
     Signal *s = &s_signals[s_signal_count++];
     s->handle = link->handle;
+    s->cid = CID_SIGNAL;
     s->length = length + 4;
     s->data[0] = code;
     s->data[1] = id;
@@ -223,6 +233,23 @@ static void open_channel(Link *link, unsigned index)
     channel->config_sent = true;
 }
 
+// the dualsense asks what services it supports and hangs up if refused
+// reply with an empty list, then it opens the hid channels
+static void answer_sdp(const Link *link, const uint8_t *p, size_t length)
+{
+    if (length < 5 || (p[0] != 2 && p[0] != 4 && p[0] != 6) || s_signal_count >= SIGNAL_QUEUE)
+        return;
+    // reply type, pads transaction id, and 5 bytes (big endian)
+    Signal *s = &s_signals[s_signal_count++];
+    *s = (Signal){link->handle, link->channels[2].remote, 10, {p[0] + 1, p[1], p[2], 0, 5}};
+    if (p[0] != 2) {
+        //2 byte list with nothing in it
+        s->data[6] = 2;
+        s->data[7] = 0x35;
+    }
+    send_queued();
+}
+
 static void secured(Link *link)
 {
     if (link->state != CLASSIC_SECURING)
@@ -256,7 +283,8 @@ static void check_ready(Link *link)
 
 static int channel_index(uint16_t cid)
 {
-    return cid == CID_CONTROL ? 0 : cid == CID_INTERRUPT ? 1 : -1;
+    return cid == CID_CONTROL ? 0 : cid == CID_INTERRUPT ? 1 :
+           WITH_SDP && cid == CID_SDP ? 2 : -1;
 }
 
 static void one_signal(Link *link, uint8_t code, uint8_t id, const uint8_t *p, uint16_t length)
@@ -267,19 +295,20 @@ static void one_signal(Link *link, uint8_t code, uint8_t id, const uint8_t *p, u
         if (length < 4)
             break;
         const uint16_t psm = rd16(p);
-        if (psm != 0x11 && psm != 0x13) {
+        const bool sdp = WITH_SDP && psm == 0x01;
+        if (psm != 0x11 && psm != 0x13 && !sdp) {
             // no such service
             wr16(data + 2, rd16(p + 2));
             data[4] = 2;
             signal(link, 0x03, id, data, 8);
             break;
         }
-        const unsigned index = psm == 0x13;
+        const unsigned index = sdp ? 2 : psm == 0x13;
         Channel *channel = &link->channels[index];
         memset(channel, 0, sizeof(*channel));
         channel->remote = rd16(p + 2);
         channel->waiting = id;
-        if (link->state == CLASSIC_SECURING)
+        if (link->state == CLASSIC_SECURING && !sdp)
             // pending, checking the key
             answer_connect(link, index, 1, 1);
         else
@@ -322,7 +351,8 @@ static void one_signal(Link *link, uint8_t code, uint8_t id, const uint8_t *p, u
         if (length < 4)
             break;
         signal(link, 0x07, id, p, 4);
-        if (channel_index(rd16(p)) >= 0)
+        // sdp is done after the lookup
+        if ((unsigned)channel_index(rd16(p)) < 2)
             close_link(link, 0x13);
         break;
     case 0x08:
@@ -364,6 +394,8 @@ static void packet(Link *link, const uint8_t *p, size_t have)
             p += 4 + size;
             length -= 4 + size;
         }
+    } else if (WITH_SDP && cid == CID_SDP && link->channels[2].open) {
+        answer_sdp(link, p, length);
     } else if (cid == CID_INTERRUPT && link->state == CLASSIC_READY && length > 1 && p[0] == 0xa1) {
         if (pad_device_input(&link->device, p + 1, length - 1))
             s_callbacks.report(link->bond->address, &link->device.input);
