@@ -15,7 +15,7 @@
 
 WUPS_PLUGIN_NAME("Pro2vWii");
 WUPS_PLUGIN_DESCRIPTION("Bloopair controllers in Wii mode");
-#define VERSION "v0.8.6"
+#define VERSION "v0.8.7"
 WUPS_PLUGIN_VERSION(VERSION);
 WUPS_PLUGIN_AUTHOR("hyperway");
 WUPS_PLUGIN_LICENSE("GPLv3");
