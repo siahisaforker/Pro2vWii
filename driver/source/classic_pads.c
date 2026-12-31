@@ -14,13 +14,6 @@
 #define CID_INTERRUPT   0x0051u
 #define CID_SDP         0x0052u
 
-// the vc driver has no room for sdp
-#ifdef PRO2VWII_VC
-#define WITH_SDP        0
-#else
-#define WITH_SDP        1
-#endif
-
 #define COMMAND_QUEUE   6
 #define SIGNAL_QUEUE    8
 // 10 s
@@ -56,7 +49,7 @@ typedef struct {
     uint8_t fail_status;
     uint8_t signal_id;
     // control, interrupt, sdp
-    Channel channels[2 + WITH_SDP];
+    Channel channels[3];
     uint8_t rx[RX_SIZE];
     uint16_t rx_have;
     uint16_t rx_total;
@@ -283,8 +276,7 @@ static void check_ready(Link *link)
 
 static int channel_index(uint16_t cid)
 {
-    return cid == CID_CONTROL ? 0 : cid == CID_INTERRUPT ? 1 :
-           WITH_SDP && cid == CID_SDP ? 2 : -1;
+    return cid == CID_CONTROL ? 0 : cid == CID_INTERRUPT ? 1 : cid == CID_SDP ? 2 : -1;
 }
 
 static void one_signal(Link *link, uint8_t code, uint8_t id, const uint8_t *p, uint16_t length)
@@ -295,7 +287,7 @@ static void one_signal(Link *link, uint8_t code, uint8_t id, const uint8_t *p, u
         if (length < 4)
             break;
         const uint16_t psm = rd16(p);
-        const bool sdp = WITH_SDP && psm == 0x01;
+        const bool sdp = psm == 0x01;
         if (psm != 0x11 && psm != 0x13 && !sdp) {
             // no such service
             wr16(data + 2, rd16(p + 2));
@@ -394,7 +386,7 @@ static void packet(Link *link, const uint8_t *p, size_t have)
             p += 4 + size;
             length -= 4 + size;
         }
-    } else if (WITH_SDP && cid == CID_SDP && link->channels[2].open) {
+    } else if (cid == CID_SDP && link->channels[2].open) {
         answer_sdp(link, p, length);
     } else if (cid == CID_INTERRUPT && link->state == CLASSIC_READY && length > 1 && p[0] == 0xa1) {
         if (pad_device_input(&link->device, p + 1, length - 1))

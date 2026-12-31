@@ -9,7 +9,8 @@ wii_FLAGS :=
 # free in every ios from 28 up, and in d2x
 wii_CODE  := 0x136b4000
 wii_DATA  := 0x136c0000
-vc_FLAGS  := -DPRO2VWII_VC -flto
+# the last two only make it smaller
+vc_FLAGS  := -DPRO2VWII_VC -flto -fno-inline-functions-called-once -fno-tree-forwprop
 vc_CODE   := 0x138d9000
 vc_DATA   := 0x138e2000
 
