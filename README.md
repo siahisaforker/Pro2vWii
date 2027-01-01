@@ -48,3 +48,11 @@ Normally, turning on GamePad support means the GamePad is the only controller yo
 - **Injects with a modified IOS (some GameCube/Nintendont ones):** if Pro2vWii doesn't recognize it, it leaves it alone and the inject runs like it always did.
 
 If an inject acts weird, turn off "Controllers in Wii mode" in the plugin's settings and everything is back to Nintendo's version.
+
+
+## Is there AI in the code
+
+Yeah
+
+
+I don't wanna sugarcoat it there just is 
